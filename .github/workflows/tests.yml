@@ -1,0 +1,54 @@
+# Runs the tests of this one part on real machines. Reads no secrets, writes nothing back.
+name: tests
+on:
+  push:
+    branches: ['run-*']
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      jobs: ${{ steps.read.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        run: echo "jobs=$(cat plan.json)" >> "$GITHUB_OUTPUT"
+  test:
+    needs: plan
+    name: ${{ matrix.job.os }} ${{ matrix.job.package }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    runs-on: ${{ matrix.job.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Tests (a failure is the answer, not an error)
+        env:
+          PACKAGE: ${{ matrix.job.package }}
+          MODE: ${{ matrix.job.mode }}
+          CLEAN: ${{ matrix.job.clean }}
+        run: bash .github/run.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: result-${{ strategy.job-index }}-${{ matrix.job.os }}
+          path: |
+            probe.json
+            probe.err
+          retention-days: 1
